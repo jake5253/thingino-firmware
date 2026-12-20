@@ -239,6 +239,9 @@ define WIFI_INSTALL_TARGET_CMDS
 	if [ "$(BR2_PACKAGE_THINGINO_KOPT_MMC1_PA_4BIT)" = "y" ]; then \
 		$(INSTALL) -D -m 0755 $(WIFI_PKGDIR)/files/mmc_gpio_pa \
 			$(TARGET_DIR)/usr/sbin/mmc_gpio ; \
+	elif [ "$(BR2_PACKAGE_THINGINO_KOPT_MMC1_PB_1BIT)" = "y" ]; then \
+		$(INSTALL) -D -m 0755 $(WIFI_PKGDIR)/files/mmc_gpio_pb_1bit \
+			$(TARGET_DIR)/usr/sbin/mmc_gpio ; \
 	else \
 		$(INSTALL) -D -m 0755 $(WIFI_PKGDIR)/files/mmc_gpio_pb \
 			$(TARGET_DIR)/usr/sbin/mmc_gpio ; \

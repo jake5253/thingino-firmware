@@ -282,6 +282,12 @@ config BR2_PACKAGE_THINGINO_KOPT_MMC1_PB_4BIT
 	help
 	  Enables 4-bit support for MMC1 on GPIO PB.
 
+config BR2_PACKAGE_THINGINO_KOPT_MMC1_PB_1BIT
+	bool "MMC1 PB 1-Bit"
+	depends on BR2_SOC_FAMILY = "t31"
+	help
+	  Enables 1-bit support for MMC1 on GPIO PB.
+
 config BR2_PACKAGE_THINGINO_KOPT_MMC1_PB_8BIT
 	bool "MMC1 PB 8-Bit"
 	help
