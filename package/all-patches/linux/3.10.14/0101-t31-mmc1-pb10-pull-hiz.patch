@@ -1,0 +1,44 @@
+diff --git a/arch/mips/xburst/soc-t31/common/gpio.c b/arch/mips/xburst/soc-t31/common/gpio.c
+--- a/arch/mips/xburst/soc-t31/common/gpio.c
++++ b/arch/mips/xburst/soc-t31/common/gpio.c
+@@ -998,7 +998,9 @@
+ 		}
+ 
+ 		jz = &jz_gpio_chips[g->port];
+-		if (GPIO_AS_FUNC(g->func)) {
++		/* Pull entries (0x80..) pass GPIO_AS_FUNC but only set the bias of
++		 * pins a function entry already claimed; don't claim them again. */
++		if (GPIO_AS_FUNC(g->func) && !(g->func & GPIO_PULL_HIZ)) {
+ 			if(jz->dev_map[0] & g->pins) {
+ 				panic("%s:gpio functions has redefinition of '%s'", __FILE__, g->name);
+ 				while(1);
+Only in c/arch/mips/xburst/soc-t31/common: gpio.c.orig
+diff --git a/arch/mips/xburst/soc-t31/common/platform.c b/arch/mips/xburst/soc-t31/common/platform.c
+--- a/arch/mips/xburst/soc-t31/common/platform.c
++++ b/arch/mips/xburst/soc-t31/common/platform.c
+@@ -38,6 +38,7 @@
+ #endif
+ #ifdef CONFIG_JZMMC_V12_MMC1_PB_1BIT
+ 	MSC1_PORTB_1BIT,
++	MSC1_PORTB_1BIT_D0_HIZ,
+ #endif
+ /*
+ #ifdef CONFIG_JZMMC_V12_MMC1_PB_4BIT
+diff --git a/arch/mips/xburst/soc-t31/include/mach/platform.h b/arch/mips/xburst/soc-t31/include/mach/platform.h
+--- a/arch/mips/xburst/soc-t31/include/mach/platform.h
++++ b/arch/mips/xburst/soc-t31/include/mach/platform.h
+@@ -25,6 +25,14 @@
+ 
+ #define MSC1_PORTB_1BIT                         \
+     { .name = "msc1-pb-1bit",   .port = GPIO_PORT_B, .func = GPIO_FUNC_1, .pins = (0x7 << 8), }
++
++/*
++ * MSC1 D0 (PB10) is found at boot with its pull-down on, which holds
++ * D0 low so CMD53 data never starts (Hi3861L, seen on hardware 2026-12-20).
++ * The stock kernel clears both pulls on PB10; do the same.
++ */
++#define MSC1_PORTB_1BIT_D0_HIZ                  \
++    { .name = "msc1-pb-d0-hiz", .port = GPIO_PORT_B, .func = GPIO_PULL_HIZ, .pins = (0x1 << 10), }
+ /*
+ #define MSC1_PORTB							\
+ 	{ .name = "msc1-pB",		.port = GPIO_PORT_B, .func = GPIO_FUNC_1, .pins = (0x6f<<8), }
