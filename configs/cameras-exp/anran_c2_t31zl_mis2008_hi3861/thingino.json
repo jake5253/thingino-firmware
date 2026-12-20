@@ -12,6 +12,7 @@
     "sda": 12,
     "scl": 13,
     "led_r": 49,
-    "led_b": 50
+    "led_b": 50,
+    "speaker": 63
   }
 }
