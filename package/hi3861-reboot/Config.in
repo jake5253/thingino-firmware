@@ -1,0 +1,5 @@
+config BR2_PACKAGE_HI3861_REBOOT
+	bool "hi3861-reboot"
+	help
+	  Asks the Hi3861L to reset the T31, so that a reboot keeps the
+	  SDIO link working. Runs as the last shutdown action.

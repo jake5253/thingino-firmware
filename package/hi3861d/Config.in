@@ -1,0 +1,5 @@
+config BR2_PACKAGE_HI3861D
+	bool "hi3861d"
+	help
+	  Hi3861L keepalive and control daemon (hi3861d) and its client
+	  (hi3861ctl). Talks to the chip over netlink protocol 28.
