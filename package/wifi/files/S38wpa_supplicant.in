@@ -136,7 +136,7 @@ prescan_for_portal() {
 
 	# ATBM6441/ATBM6461 WiFi lives on the MCU; there is no wpa_supplicant to drive
 	case "$WLAN_MODULE_NAME" in
-		atbm6441* | atbm6461*) return 0 ;;
+		atbm6441* | atbm6461* | hichannel) return 0 ;;
 	esac
 
 	command -v wpa_supplicant >/dev/null 2>&1 || return 0
@@ -458,6 +458,20 @@ start() {
 	fi
 
 	echo "Starting in $mode mode"
+
+	# Hi3861L: the chip associates and gets its lease by itself. hi3861d
+	# (respawned by init) hands it the credentials from $CONFIG, and
+	# hi3861-net applies the lease to the interface. Leave the interface
+	# manual in every mode so S40network's ifup -a does not start udhcpc.
+	case "$WLAN_MODULE_NAME" in
+		hichannel)
+			sed -i "s/iface $IFACE inet dhcp/iface $IFACE inet manual/" "$WLAN_INT_FILE" 2>/dev/null || true
+			if [ "$mode" != "client" ]; then
+				echo "Hi3861L: $mode mode is not supported" >&2
+			fi
+			exit 0
+			;;
+	esac
 
 	# ATBM6441: the MCU hosts the WiFi stack and atbm_iot_supplicant_demo
 	# was started by S09mmc. Push credentials when they changed; otherwise

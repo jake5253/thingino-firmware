@@ -1,0 +1,118 @@
+#!/bin/sh
+# hi3861-net: keep wlan0 in step with the Hi3861L's own link, under init's
+# respawn. The chip associates and gets the DHCP lease itself; hi3861d writes
+# what it reports to the status file. When the chip is CONNECTED with a lease,
+# apply its MAC, address, route and DNS to wlan0; when the link drops, remove
+# them. Only touches the interface when something changed.
+
+STATUS=/tmp/hi3861_status
+IF=wlan0
+RESOLV=/tmp/resolv.conf
+INTERVAL=2
+DOWN_POLLS=2
+
+log() { logger -t hi3861-net "$*"; }
+
+# KEY=VALUE lines, parsed rather than sourced.
+read_status() {
+	S_STATE= S_MAC= S_IP= S_NETMASK= S_GW= S_DNS= S_DNS2=
+	[ -r "$STATUS" ] || return 1
+	while IFS='=' read -r k v; do
+		case $k in
+			STATE) S_STATE=$v ;;
+			MAC) S_MAC=$v ;;
+			IP) S_IP=$v ;;
+			NETMASK) S_NETMASK=$v ;;
+			GATEWAY) S_GW=$v ;;
+			DNS) S_DNS=$v ;;
+			DNS2) S_DNS2=$v ;;
+		esac
+	done < "$STATUS"
+	[ -n "$S_STATE" ]
+}
+
+have_lease() {
+	[ "$S_STATE" = "CONNECTED" ] && [ -n "$S_IP" ] && [ "$S_IP" != "0.0.0.0" ] &&
+		[ -n "$S_NETMASK" ] && [ -n "$S_MAC" ]
+}
+
+prefix_len() {
+	n=0
+	for o in $(echo "$1" | tr '.' ' '); do
+		case $o in
+			255) n=$((n + 8)) ;; 254) n=$((n + 7)) ;; 252) n=$((n + 6)) ;;
+			248) n=$((n + 5)) ;; 240) n=$((n + 4)) ;; 224) n=$((n + 3)) ;;
+			192) n=$((n + 2)) ;; 128) n=$((n + 1)) ;;
+		esac
+	done
+	echo "$n"
+}
+
+# Is address $1 inside the lease's subnet ($S_IP/$S_NETMASK)? Octet-wise.
+in_subnet() {
+	set -- $(echo "$1 $S_IP $S_NETMASK" | tr '.' ' ')
+	[ $(($1 & $9)) -eq $(($5 & $9)) ] && [ $(($2 & ${10})) -eq $(($6 & ${10})) ] &&
+		[ $(($3 & ${11})) -eq $(($7 & ${11})) ] && [ $(($4 & ${12})) -eq $(($8 & ${12})) ]
+}
+
+# The chip reports two DNS servers, and the first can be the router's IPv6
+# server cut to 4 bytes (2606:380:... arrives as 38.6.3.128). List servers on
+# the lease's own subnet first so a dead one doesn't stall every lookup.
+write_resolv() {
+	local_ns= other_ns=
+	for d in "$S_DNS" "$S_DNS2"; do
+		[ -n "$d" ] && [ "$d" != "0.0.0.0" ] || continue
+		if in_subnet "$d"; then local_ns="$local_ns $d"; else other_ns="$other_ns $d"; fi
+	done
+	[ -n "$local_ns$other_ns" ] || return 0
+	for d in $local_ns $other_ns; do echo "nameserver $d"; done > "$RESOLV"
+}
+
+apply() {
+	cur=$(tr 'A-Z' 'a-z' < /sys/class/net/$IF/address 2>/dev/null)
+	want=$(echo "$S_MAC" | tr 'A-Z' 'a-z')
+	# The driver takes a MAC only while the interface is down.
+	if [ "$cur" != "$want" ]; then
+		ip link set dev $IF down
+		ip link set dev $IF address "$S_MAC" || { log "cannot set MAC $S_MAC"; return 1; }
+	fi
+	ip link set dev $IF up
+	ip addr flush dev $IF
+	ip addr add "$S_IP/$(prefix_len "$S_NETMASK")" dev $IF ||
+		{ log "cannot set address $S_IP"; return 1; }
+	if [ -n "$S_GW" ] && [ "$S_GW" != "0.0.0.0" ]; then
+		ip route replace default via "$S_GW" dev $IF || log "cannot add default route via $S_GW"
+	fi
+	write_resolv
+	log "$IF up: ip=$S_IP mask=$S_NETMASK gw=$S_GW dns=$S_DNS,$S_DNS2"
+}
+
+deconfig() {
+	ip route del default dev $IF 2>/dev/null
+	ip addr flush dev $IF 2>/dev/null
+	log "link down, $IF deconfigured"
+}
+
+APPLIED=
+DOWN=0
+while :; do
+	if [ -d /sys/class/net/$IF ] && read_status; then
+		if have_lease; then
+			DOWN=0
+			key="$S_MAC $S_IP $S_NETMASK $S_GW $S_DNS $S_DNS2"
+			if [ "$key" != "$APPLIED" ]; then
+				apply && APPLIED=$key
+			elif ! ip -4 addr show dev $IF | grep -q "inet $S_IP/"; then
+				apply
+			fi
+		elif [ -n "$APPLIED" ]; then
+			DOWN=$((DOWN + 1))
+			if [ "$DOWN" -ge "$DOWN_POLLS" ]; then
+				deconfig
+				APPLIED=
+				DOWN=0
+			fi
+		fi
+	fi
+	sleep $INTERVAL
+done

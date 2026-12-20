@@ -1,0 +1,77 @@
+#!/bin/sh
+# hi3861-pb10: SDIO D0 (PB10) pull check for the Hi3861L bus.
+#
+# With PB10's pull-down on, D0 idles low and CMD53 fails. Kernel patch
+# 0101-t31-mmc1-pb10-pull-hiz clears both pulls at boot, as stock does;
+# S36wireless logs the state with "show boot" before the driver loads.
+#
+#   show [L] log PB10 level and pulls (and MSC1's D0 level if MSC1 is up)
+#   clear    pull-up and pull-down off (what the kernel patch does)
+#   up       pull-up on, pull-down off
+#   restore  pulls as they were when first changed this boot
+#
+# Port B: PIN 0x10011000, PUEN 0x10011110, PDEN 0x10011120. Writing a mask at
+# +8 clears those bits (stock's exact writes), at +4 sets them (by analogy).
+# Log: /tmp/pb10.log and syslog.
+
+BIT=0x400
+PIN=0x10011000
+PUEN=0x10011110
+PDEN=0x10011120
+MSC1_STAT=0x13460004
+SAVED=/run/hi3861-pb10.saved
+LOG=/tmp/pb10.log
+
+b() { echo $((($1 >> $2) & 1)); }
+
+say() {
+	echo "$*"
+	echo "$(cut -d' ' -f1 /proc/uptime) $*" >> "$LOG"
+	logger -t hi3861-pb10 "$*"
+}
+
+show() {
+	pin=$(devmem $PIN 32)
+	pu=$(devmem $PUEN 32)
+	pd=$(devmem $PDEN 32)
+	line="${1:-now}: PB10 level=$(b "$pin" 10) pull-up=$(b "$pu" 10) pull-down=$(b "$pd" 10)"
+	# MSC1 registers are only read while its host driver has it powered.
+	if [ -d /sys/devices/platform/jzmmc_v1.2.1 ]; then
+		line="$line MSC1 D0=$(b "$(devmem $MSC1_STAT 32)" 24)"
+	fi
+	say "$line"
+}
+
+save() {
+	[ -f "$SAVED" ] && return
+	echo "$(b "$(devmem $PUEN 32)" 10) $(b "$(devmem $PDEN 32)" 10)" > "$SAVED"
+}
+
+case "$1" in
+	show)
+		show "$2"
+		;;
+	clear)
+		save
+		devmem $((PUEN + 8)) 32 $BIT
+		devmem $((PDEN + 8)) 32 $BIT
+		show "after clear"
+		;;
+	up)
+		save
+		devmem $((PDEN + 8)) 32 $BIT
+		devmem $((PUEN + 4)) 32 $BIT
+		show "after up"
+		;;
+	restore)
+		[ -f "$SAVED" ] || { say "nothing to restore"; exit 1; }
+		read -r pu pd < "$SAVED"
+		devmem $((PUEN + 8 - 4 * pu)) 32 $BIT
+		devmem $((PDEN + 8 - 4 * pd)) 32 $BIT
+		show "after restore"
+		;;
+	*)
+		echo "Usage: $0 {show [label]|clear|up|restore}" >&2
+		exit 1
+		;;
+esac

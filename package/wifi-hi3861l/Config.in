@@ -1,0 +1,15 @@
+config BR2_PACKAGE_WIFI_HI3861L
+	select BR2_LINUX_KERNEL
+	select BR2_PACKAGE_THINGINO_KOPT_MMC
+	select BR2_PACKAGE_HI3861D
+	select BR2_PACKAGE_HI3861_REBOOT
+	bool "HiSilicon 3861L"
+	help
+	  HiSilicon Hi3861L SDIO Wi-Fi: the hichannel host driver
+	  (hichannel.ko) and its userland. The Hi3861L runs its own Wi-Fi
+	  stack from its own flash; nothing is downloaded to it.
+
+if BR2_PACKAGE_WIFI_HI3861L
+source "$BR2_EXTERNAL_THINGINO_PATH/package/hi3861d/Config.in"
+source "$BR2_EXTERNAL_THINGINO_PATH/package/hi3861-reboot/Config.in"
+endif

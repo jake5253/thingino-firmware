@@ -88,6 +88,10 @@ rssi() {
 	echo "Broadcom not supported yet."
 	return
 	@endif@
+	@if WIFI_IS_HI3861L@
+	sed -n 's/^RSSI=//p' /tmp/hi3861_status 2>/dev/null
+	return
+	@endif@
 	@if WIFI_FAMILY_HI@
 	echo "HiSilicon not supported yet."
 	return
@@ -110,6 +114,15 @@ rssi() {
 }
 
 show_info() {
+	@if WIFI_IS_HI3861L@
+	# written by hi3861d
+	if [ ! -f /tmp/hi3861_status ]; then
+		echo "hi3861d is not running." >&2
+		return
+	fi
+	cat /tmp/hi3861_status
+	return
+	@endif@
 	@if WIFI_FAMILY_ATBM@
 	iwpriv wlan0 common get_ap_info
 	return
@@ -164,6 +177,24 @@ configure() {
 		exit 1
 	fi
 
+	@if WIFI_IS_HI3861L@
+	# The Hi3861L connects by itself: hi3861d reads the plain SSID and
+	# passphrase from this file at start. wpa_supplicant is not used.
+	password=$(printf '%s' "$password" | tr -d '\r\n\t')
+	{
+		echo "# created on $(date +%c)"
+		echo "ctrl_interface=/run/wpa_supplicant"
+		echo ""
+		echo "network={"
+		echo "        ssid=\"$ssid\""
+		echo "        psk=\"$password\""
+		echo "}"
+	} >/etc/wpa_supplicant.conf
+	# and hand them to the running daemon now
+	hi3861ctl load-config /etc/wpa_supplicant.conf >/dev/null 2>&1 ||
+		echo "hi3861d not running: credentials apply at its next start"
+	return
+	@endif@
 	@if WIFI_ATBM6441@
 	# ATBM6441 credentials are pushed to the MCU by S38 at boot, so the
 	# plain-text key is required here instead of a derived PSK hash.
@@ -282,6 +313,10 @@ temp() {
 	@endif@
 	@if WIFI_FAMILY_BCM@
 	echo "Broadcom is not supported."
+	return
+	@endif@
+	@if WIFI_IS_HI3861L@
+	echo "Hi3861L temperature is not supported."
 	return
 	@endif@
 	@if WIFI_FAMILY_HI@

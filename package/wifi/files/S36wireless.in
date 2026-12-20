@@ -276,12 +276,14 @@ set_mac_if_needed() {
 	@if !WIFI_IS_HI3881@
 	@if !WIFI_ATBM6461@
 	@if !WIFI_ATBM6441@
+	@if !WIFI_IS_HI3861L@
 	if [ -n "$wlan_mac" ] && ip link show dev "$IFACE" >/dev/null 2>&1; then
 		echo "Bring interface $IFACE down"
 		ip link set dev "$IFACE" down
 		echo "Set MAC address to $wlan_mac"
 		ip link set dev "$IFACE" address "$wlan_mac"
 	fi
+	@endif@
 	@endif@
 	@endif@
 	@endif@
@@ -366,8 +368,14 @@ start() {
 		@else@
 		echo "Skip GPIO setup for @SOC_MODEL@"
 		@endif@
+		@if WIFI_IS_HI3861L@
+		# The driver reports the card to MSC1 itself (as stock does).
+		# Log PB10 (D0) pulls; kernel patch 0101 should have cleared both.
+		hi3861-pb10 show boot
+		@else@
 		echo "Send INSERT to MMC1"
 		mmc 1
+		@endif@
 		@endif@
 		@endif@
 	else

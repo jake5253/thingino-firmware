@@ -1,0 +1,23 @@
+#!/bin/sh
+# hi3861d under init's respawn (see inittab). hi3861d sends the 1 Hz heartbeat
+# and 3 s poll without which the Hi3861L resets the T31 after about 180 s, and
+# hands the chip the credentials from Thingino's wpa_supplicant.conf.
+CONF=/etc/wpa_supplicant.conf
+
+# Hold (e.g. to unload hichannel, whose netlink socket hi3861d keeps in use):
+#   touch /run/hi3861d.hold; killall hi3861d     resume: rm /run/hi3861d.hold
+if [ -f /run/hi3861d.hold ]; then
+	sleep 5
+	exit 0
+fi
+
+# hi3861d -c exits at once on a file without both fields; then run without it.
+if grep -q '^[[:space:]]*ssid=' "$CONF" 2>/dev/null &&
+	grep -q '^[[:space:]]*psk=' "$CONF" 2>/dev/null; then
+	set -- -c "$CONF"
+fi
+
+/usr/sbin/hi3861d -f -w 30 "$@" 2>&1 | logger -t hi3861d
+
+# init restarts this at once; do not spin while the driver is not loaded.
+sleep 5
