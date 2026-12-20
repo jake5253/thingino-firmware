@@ -1,0 +1,17 @@
+{
+  "gpio": {
+    "mmc_cd": 38,
+    "mmc_power": {
+      "pin": 61,
+      "active_low": true
+    },
+    "button_reset": 62,
+    "ir940": 60,
+    "ircut": "52 53",
+    "white": 59,
+    "sda": 12,
+    "scl": 13,
+    "led_r": 49,
+    "led_b": 50
+  }
+}
