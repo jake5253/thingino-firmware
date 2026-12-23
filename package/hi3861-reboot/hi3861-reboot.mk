@@ -4,10 +4,12 @@
 #
 ################################################################################
 
-HI3861_REBOOT_SITE_METHOD = local
-# Sibling repo in the Thingino-T31_Hi3861 workspace.
-HI3861_REBOOT_SITE = $(abspath $(BR2_EXTERNAL_THINGINO_PATH)/../hi3861-reboot)
-HI3861_REBOOT_VERSION = local
+HI3861_REBOOT_SITE_METHOD = git
+HI3861_REBOOT_SITE = https://github.com/jake5253/hi3861-reboot
+HI3861_REBOOT_SITE_BRANCH = main
+HI3861_REBOOT_VERSION = fb1e2f7dabd865add799198410af064e117e32c1
+HI3861_REBOOT_LICENSE = MIT
+HI3861_REBOOT_LICENSE_FILES = LICENSE
 
 define HI3861_REBOOT_BUILD_CMDS
 	$(TARGET_MAKE_ENV) $(MAKE) -B -C $(@D) CC="$(TARGET_CC)" \

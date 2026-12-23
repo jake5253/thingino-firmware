@@ -4,10 +4,12 @@
 #
 ################################################################################
 
-HI3861D_SITE_METHOD = local
-# Sibling repo in the Thingino-T31_Hi3861 workspace.
-HI3861D_SITE = $(abspath $(BR2_EXTERNAL_THINGINO_PATH)/../hi3861d)
-HI3861D_VERSION = local
+HI3861D_SITE_METHOD = git
+HI3861D_SITE = https://github.com/jake5253/hi3861d
+HI3861D_SITE_BRANCH = main
+HI3861D_VERSION = 45753fbbcb430a5305d133f83f0c5acfedabf32b
+HI3861D_LICENSE = MIT
+HI3861D_LICENSE_FILES = LICENSE
 
 # -B: a binary left in the source repo by a manual build must not win.
 # CFLAGS replaces the Makefile's own (static, stripped): Buildroot strips.

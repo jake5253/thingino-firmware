@@ -7,16 +7,18 @@
 # plus userland: hi3861d keeps the link alive and hands over the credentials,
 # hi3861-net applies the chip's IP lease to wlan0, hi3861-reboot makes every
 # reboot go through the Hi3861L.
-# Driver source: the hichannel port, the thingino-hi3861 repo next to this
-# tree in the Thingino-T31_Hi3861 workspace.
+# Driver source: the hichannel port in the thingino-hi3861 repo. For local
+# work, point WIFI_HI3861L_OVERRIDE_SRCDIR at a checkout in user/.../local.mk.
 #
 ################################################################################
 
-WIFI_HI3861L_SITE_METHOD = local
-WIFI_HI3861L_SITE = $(abspath $(BR2_EXTERNAL_THINGINO_PATH)/../thingino-hi3861)
-WIFI_HI3861L_VERSION = local
+WIFI_HI3861L_SITE_METHOD = git
+WIFI_HI3861L_SITE = https://github.com/jake5253/thingino-hi3861
+WIFI_HI3861L_SITE_BRANCH = main
+WIFI_HI3861L_VERSION = 51a2f110ce16cd1cd2925fa91c5ca7629f5edbf8
 
 WIFI_HI3861L_LICENSE = GPL-2.0
+WIFI_HI3861L_LICENSE_FILES = LICENSE
 
 WIFI_HI3861L_DEPENDENCIES = linux
 
