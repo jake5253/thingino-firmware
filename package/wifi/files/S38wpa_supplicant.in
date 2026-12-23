@@ -466,9 +466,15 @@ start() {
 	case "$WLAN_MODULE_NAME" in
 		hichannel)
 			sed -i "s/iface $IFACE inet dhcp/iface $IFACE inet manual/" "$WLAN_INT_FILE" 2>/dev/null || true
-			if [ "$mode" != "client" ]; then
-				echo "Hi3861L: $mode mode is not supported" >&2
-			fi
+			case "$mode" in
+				portal)
+					# The chip runs the AP; hi3861-portal starts it once
+					# the wired-uplink check confirms the portal.
+					echo "Portal deferred pending wired uplink check"
+					touch "$PORTAL_PENDING_FLAG"
+					;;
+				ap) echo "Hi3861L: ap mode is not supported" >&2 ;;
+			esac
 			exit 0
 			;;
 	esac
@@ -626,6 +632,13 @@ case "$1" in
 		;;
 	portal_confirmed)
 		determine_mode
+		# Hi3861L: the chip runs the AP and its DHCP. hi3861-portal waits
+		# for hi3861d (started by init after the boot scripts), so it runs
+		# in the background.
+		if [ "$WLAN_MODULE_NAME" = "hichannel" ]; then
+			start-stop-daemon -S -b -x /usr/sbin/hi3861-portal -- start
+			exit 0
+		fi
 		prescan_for_portal
 		prepare_portal
 		finish_portal

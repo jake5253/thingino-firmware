@@ -1,0 +1,126 @@
+#!/bin/sh
+# hi3861-portal: Thingino's setup portal on the Hi3861L's own softAP.
+#
+# Thingino's portal (package/wifi) runs a wpa_supplicant AP with udhcpd on
+# 172.16.0.1. On the Hi3861L the chip runs the AP and its DHCP itself
+# (clients get 192.168.0.x, gateway 192.168.0.1 = the chip's AP address), and
+# passes client frames for its AP MAC up to wlan0 (tested 2026-12-23). So:
+#   1. wait for hi3861d (init starts it after the boot scripts);
+#   2. ask it for the open AP "THINGINO-<last 4 hex of the MAC>" (0x07);
+#   3. give wlan0 the AP MAC and address the chip reports, plus Thingino's
+#      portal address, which clients reach through their gateway (the AP MAC);
+#   4. run dnsd for captive-portal detection, then the portal web server.
+# S38wpa_supplicant runs "hi3861-portal start" when the portal is confirmed.
+# Leaving the portal: saving credentials reboots (portal api.cgi), and
+# hi3861-reboot sends the disconnect (0x09) that stops the AP before the
+# reboot request, which the chip ignores while the AP runs.
+#
+# usage: hi3861-portal start|stop
+
+STATUS=/tmp/hi3861_status
+IF=wlan0
+DNSD_CONF=/etc/dnsd-portal.conf
+PORTAL_MODE_FLAG=/run/portal_mode
+PORTAL_PENDING_FLAG=/run/portal_pending
+
+# The portal address uhttpd binds in portal mode (default 172.16.0.1:80).
+[ -r /etc/default/uhttpd ] && . /etc/default/uhttpd
+PORTAL_IP=${UHTTPD_PORTAL_HTTP_LISTEN:-172.16.0.1:80}
+PORTAL_IP=${PORTAL_IP%:*}
+
+log() { logger -t hi3861-portal "$*"; echo "hi3861-portal: $*" >&2; }
+
+status_get() { sed -n "s/^$1=//p" "$STATUS" 2>/dev/null; }
+
+prefix_len() {
+	n=0
+	for o in $(echo "$1" | tr '.' ' '); do
+		case $o in
+			255) n=$((n + 8)) ;; 254) n=$((n + 7)) ;; 252) n=$((n + 6)) ;;
+			248) n=$((n + 5)) ;; 240) n=$((n + 4)) ;; 224) n=$((n + 3)) ;;
+			192) n=$((n + 2)) ;; 128) n=$((n + 1)) ;;
+		esac
+	done
+	echo "$n"
+}
+
+start_web_server() {
+	for init in /etc/init.d/S60uhttpd /etc/init.d/S90httpd; do
+		[ -x "$init" ] || continue
+		"$init" restart
+		return
+	done
+}
+
+start() {
+	i=0
+	until hi3861ctl ping >/dev/null 2>&1; do
+		i=$((i + 1))
+		[ $i -ge 120 ] && { log "hi3861d not answering after 120 s"; exit 1; }
+		sleep 1
+	done
+	i=0
+	while mac=$(status_get MAC); [ -z "$mac" ] || [ "$mac" = "00:00:00:00:00:00" ]; do
+		i=$((i + 1))
+		[ $i -ge 30 ] && { log "no MAC from the chip"; exit 1; }
+		sleep 1
+	done
+	ssid="THINGINO-$(echo "$mac" | awk -F: '{print tolower($(NF-1) $NF)}')"
+
+	log "starting softAP $ssid"
+	hi3861ctl ap-start "$ssid" >/dev/null || { log "ap-start failed"; exit 1; }
+
+	# The chip reports the AP's MAC (type 3) and address (type 5) at once.
+	i=0
+	while ap_ip=$(status_get IP); [ "$(status_get MODE)" != "AP" ] ||
+		[ -z "$ap_ip" ] || [ "$ap_ip" = "0.0.0.0" ]; do
+		i=$((i + 1))
+		[ $i -ge 15 ] && { log "no AP address from the chip"; exit 1; }
+		sleep 1
+	done
+	ap_mac=$(status_get MAC)
+	ap_mask=$(status_get NETMASK)
+
+	# MAC and link changes stay on the T31 (driver wal_net.c).
+	ip link set dev $IF down
+	ip link set dev $IF address "$ap_mac"
+	ip link set dev $IF up
+	ip addr flush dev $IF
+	ip addr add "$ap_ip/$(prefix_len "$ap_mask")" dev $IF
+	ip addr add "$PORTAL_IP/24" dev $IF
+	log "$IF: $ap_mac, $ap_ip and $PORTAL_IP"
+
+	# Captive-portal detection: every name resolves to the portal. Clients
+	# use the DNS server the chip hands out, so answer on both addresses.
+	for a in "$PORTAL_IP" "$ap_ip"; do
+		start-stop-daemon -S -b -m -p "/run/dnsd_hi3861_$a.pid" -x /sbin/dnsd -- \
+			-i "$a" -c "$DNSD_CONF"
+	done
+
+	touch "$PORTAL_MODE_FLAG"
+	rm -f "$PORTAL_PENDING_FLAG"
+	start_web_server
+	log "portal up: http://$PORTAL_IP/ (or http://$ap_ip/)"
+	for s in /usr/share/sounds/configurationportalisup.*; do
+		[ -f "$s" ] && play "$s" >/dev/null 2>&1 &
+		break
+	done
+}
+
+stop() {
+	for p in /run/dnsd_hi3861_*.pid; do
+		[ -f "$p" ] || continue
+		start-stop-daemon -K -q -p "$p" -x /sbin/dnsd
+		rm -f "$p"
+	done
+	hi3861ctl ap-stop >/dev/null 2>&1
+	ip addr flush dev $IF 2>/dev/null
+	rm -f "$PORTAL_MODE_FLAG"
+	log "portal stopped"
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	*) echo "usage: $0 start|stop" >&2; exit 2 ;;
+esac

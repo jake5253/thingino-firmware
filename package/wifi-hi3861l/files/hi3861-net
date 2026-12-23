@@ -15,7 +15,7 @@ log() { logger -t hi3861-net "$*"; }
 
 # KEY=VALUE lines, parsed rather than sourced.
 read_status() {
-	S_STATE= S_MAC= S_IP= S_NETMASK= S_GW= S_DNS= S_DNS2=
+	S_STATE= S_MAC= S_IP= S_NETMASK= S_GW= S_DNS= S_DNS2= S_MODE=
 	[ -r "$STATUS" ] || return 1
 	while IFS='=' read -r k v; do
 		case $k in
@@ -26,6 +26,7 @@ read_status() {
 			GATEWAY) S_GW=$v ;;
 			DNS) S_DNS=$v ;;
 			DNS2) S_DNS2=$v ;;
+			MODE) S_MODE=$v ;;
 		esac
 	done < "$STATUS"
 	[ -n "$S_STATE" ]
@@ -97,7 +98,11 @@ APPLIED=
 DOWN=0
 while :; do
 	if [ -d /sys/class/net/$IF ] && read_status; then
-		if have_lease; then
+		# softAP (setup portal): hi3861-portal owns wlan0.
+		if [ "$S_MODE" = "AP" ]; then
+			APPLIED=
+			DOWN=0
+		elif have_lease; then
 			DOWN=0
 			key="$S_MAC $S_IP $S_NETMASK $S_GW $S_DNS $S_DNS2"
 			if [ "$key" != "$APPLIED" ]; then

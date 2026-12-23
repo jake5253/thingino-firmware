@@ -76,6 +76,8 @@ define WIFI_HI3861L_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/sbin/hi3861-net
 	$(INSTALL) -D -m 0755 $(WIFI_HI3861L_PKGDIR)/files/hi3861-pb10 \
 		$(TARGET_DIR)/usr/sbin/hi3861-pb10
+	$(INSTALL) -D -m 0755 $(WIFI_HI3861L_PKGDIR)/files/hi3861-portal \
+		$(TARGET_DIR)/usr/sbin/hi3861-portal
 endef
 
 # inittab comes from the rootfs overlay, which is copied after every package
