@@ -494,8 +494,10 @@ save_config() {
 		}
 	EOF
 
-	# Reboot in background
-	reboot -d 2 &
+	# Reboot in background. save_config runs inside $(...), which waits for
+	# every process holding its stdout: without the redirect the reply would
+	# leave only when reboot exits, 2 s later.
+	reboot -d 2 </dev/null >/dev/null 2>&1 &
 }
 
 parse_query
