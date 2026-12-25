@@ -190,7 +190,14 @@ configure() {
 		echo "        psk=\"$password\""
 		echo "}"
 	} >/etc/wpa_supplicant.conf
-	# and hand them to the running daemon now
+	# and hand them to the running daemon now. In the setup portal the
+	# chip is the AP the browser is talking through: loading the config
+	# switches it to station mode at once, so the portal's HTTP reply would
+	# never arrive. There, apply it a second later, after the reply is out.
+	if grep -q '^MODE=AP' /tmp/hi3861_status 2>/dev/null; then
+		(sleep 1; hi3861ctl load-config /etc/wpa_supplicant.conf) >/dev/null 2>&1 &
+		return
+	fi
 	hi3861ctl load-config /etc/wpa_supplicant.conf >/dev/null 2>&1 ||
 		echo "hi3861d not running: credentials apply at its next start"
 	return
