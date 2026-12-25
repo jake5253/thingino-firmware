@@ -12,4 +12,5 @@ config BR2_PACKAGE_WIFI_HI3861L
 if BR2_PACKAGE_WIFI_HI3861L
 source "$BR2_EXTERNAL_THINGINO_PATH/package/hi3861d/Config.in"
 source "$BR2_EXTERNAL_THINGINO_PATH/package/hi3861-reboot/Config.in"
+source "$BR2_EXTERNAL_THINGINO_PATH/package/hi3861-power/Config.in"
 endif

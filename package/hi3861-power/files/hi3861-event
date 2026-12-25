@@ -1,0 +1,20 @@
+#!/bin/sh
+# hi3861-event: run by hi3861d as "hi3861-event <event>" for chip events
+# (key, pir, tamper, keepalive, reset-key). Logs the event and marks
+# activity, so hi3861-power keeps the camera up for stay_wake seconds.
+# Only the event name is passed, never event data.
+
+event=$1
+case $event in
+	key|pir|tamper|keepalive|reset-key) ;;
+	*) exit 0 ;;
+esac
+logger -t hi3861-event "$event"
+cut -d. -f1 /proc/uptime > /run/hi3861-power.activity
+
+# Site actions: an executable /etc/hi3861-event.d/<name> runs with the event
+# name (for example to start a recording on pir).
+for f in /etc/hi3861-event.d/*; do
+	[ -x "$f" ] && "$f" "$event" </dev/null >/dev/null 2>&1 &
+done
+exit 0

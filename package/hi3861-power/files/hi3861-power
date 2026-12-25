@@ -1,0 +1,159 @@
+#!/bin/sh
+# hi3861-power: battery power manager for the Hi3861L cameras, under init's
+# respawn (battery build only). It works the way stock ppsapp does:
+#
+#  1. At start, give the chip its wake sources: PIR on and sensitivity,
+#     alarm interval, tamper, and the keepalive server (if one is set).
+#  2. Stay up for a while after each wake: stay_wake seconds after a
+#     PIR/key/tamper/keepalive event (hi3861-event marks each one), and
+#     stay_boot seconds after a power-on boot.
+#  3. Stay up while something is in use: SSH, RTSP or web clients, a
+#     firmware upgrade, or a hold file.
+#  4. When idle: sync, unmount the SD card, push the wake sources again, then
+#     standby (0x03). The chip powers the T31 off until the next wake event.
+#
+# Off by default (enabled=0), and dry_run=1 only logs what it would do.
+# Settings: /etc/hi3861-power.conf. Hold: touch /run/hi3861-power.hold.
+
+CONF=/etc/hi3861-power.conf
+STATUS=/tmp/hi3861_status
+ACTIVITY=/run/hi3861-power.activity
+HOLD=/run/hi3861-power.hold
+CTL=/usr/sbin/hi3861ctl
+
+log() { logger -t hi3861-power "$*"; }
+
+# Defaults; the config file overrides them (KEY=VALUE, parsed, not sourced).
+enabled=0
+dry_run=1
+stay_boot=300
+stay_wake=60
+check=5
+pir_enable=1
+pir_sens=20
+pir_pulse=1
+alarm_interval=60
+tamper=0
+ka_host=
+ka_port=18675
+ka_interval=30
+ka_id=
+plan_diff=0
+busy_ports="22 554 80 443"
+
+read_conf() {
+	[ -r "$CONF" ] || return 0
+	while IFS='=' read -r k v; do
+		case $k in
+			enabled|dry_run|stay_boot|stay_wake|check|pir_enable|pir_sens|pir_pulse|\
+			alarm_interval|tamper|ka_port|ka_interval|plan_diff)
+				case $v in *[!0-9]*|'') log "ignoring $k=$v (not a number)" ;; *) eval "$k=\$v" ;; esac ;;
+			ka_host|ka_id)
+				case $v in *[!A-Za-z0-9.:_-]*) log "ignoring $k (bad characters)" ;; *) eval "$k=\$v" ;; esac ;;
+			busy_ports)
+				case $v in *[!0-9\ ]*) log "ignoring busy_ports" ;; *) busy_ports=$v ;; esac ;;
+		esac
+	done < "$CONF"
+}
+
+status_value() {
+	sed -n "s/^$1=//p" "$STATUS" 2>/dev/null | head -n 1
+}
+
+uptime_s() { cut -d. -f1 /proc/uptime; }
+
+# The wake sources, as stock sends them at every boot.
+push_wake_sources() {
+	$CTL pir-enable "$pir_enable" >/dev/null
+	[ "$pir_enable" = 0 ] || $CTL pir-sens "$pir_sens" "$pir_pulse" >/dev/null
+	$CTL alarm-interval "$alarm_interval" >/dev/null
+	$CTL tamper "$tamper" >/dev/null
+	if [ -n "$ka_host" ]; then
+		$CTL keepalive "$ka_host" "$ka_port" "$ka_interval" $ka_id | logger -t hi3861-power
+	fi
+}
+
+# What keeps the camera up. Prints the first reason, or nothing.
+busy_reason() {
+	[ -e "$HOLD" ] && { echo "hold file"; return; }
+	pidof sysupgrade >/dev/null 2>&1 && { echo "sysupgrade"; return; }
+	# Established TCP connections to a local busy port (/proc/net/tcp*:
+	# field 2 local addr:port in hex, field 4 state, 01 = established).
+	for p in $busy_ports; do
+		hex=$(printf '%04X' "$p")
+		if awk -v h=":$hex" '$4 == "01" && substr($2, length($2) - 4) == h { f = 1 } END { exit !f }' \
+			/proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+			echo "client on port $p"
+			return
+		fi
+	done
+}
+
+# The time (uptime seconds) the camera may sleep from.
+sleep_from() {
+	last=0
+	[ -f "$ACTIVITY" ] && last=$(cat "$ACTIVITY" 2>/dev/null)
+	case $last in *[!0-9]*|'') last=0 ;; esac
+	a=$((last + stay_wake))
+	[ "$a" -gt "$boot_until" ] && echo "$a" || echo "$boot_until"
+}
+
+go_standby() {
+	log "idle: sync, unmount SD, push wake sources, standby (plan_diff $plan_diff)"
+	sync
+	grep -q ' /mnt/mmcblk0p1 ' /proc/mounts && umount /mnt/mmcblk0p1
+	push_wake_sources
+	sync
+	$CTL standby "$plan_diff" | logger -t hi3861-power
+	# The T31 loses power about a second after the command. If it is still
+	# running after 30 s, the standby did not take; stay up and say so.
+	sleep 30
+	log "still running 30 s after standby: staying up"
+}
+
+read_conf
+if [ "$enabled" != 1 ]; then
+	# Nothing to do; init would respawn us at once.
+	sleep 3600
+	exit 0
+fi
+
+# Wait for hi3861d (boot info and control socket).
+i=0
+until $CTL ping >/dev/null 2>&1; do
+	i=$((i + 1))
+	[ "$i" -ge 60 ] && { log "hi3861d not answering"; exit 1; }
+	sleep 1
+done
+
+wake=$(status_value WAKE)
+log "start: wake reason ${wake:-unknown} ($(status_value WAKE_REASON)), battery $(status_value BATTERY_PCT)%, dry_run=$dry_run"
+push_wake_sources
+
+now=$(uptime_s)
+case $wake in
+	''|power-on) boot_until=$((now + stay_boot)) ;;
+	*) boot_until=$((now + stay_wake)) ;;
+esac
+
+last_busy=
+while :; do
+	sleep "$check"
+	now=$(uptime_s)
+	busy=$(busy_reason)
+	if [ -n "$busy" ]; then
+		[ "$busy" != "$last_busy" ] && log "staying up: $busy"
+		last_busy=$busy
+		echo "$now" > "$ACTIVITY"
+		continue
+	fi
+	last_busy=
+	[ "$now" -lt "$(sleep_from)" ] && continue
+	if [ "$dry_run" = 1 ]; then
+		log "dry run: would go to standby now (plan_diff $plan_diff)"
+		echo "$now" > "$ACTIVITY"
+		continue
+	fi
+	go_standby
+	echo "$(uptime_s)" > "$ACTIVITY"
+done

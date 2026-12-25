@@ -1,0 +1,9 @@
+config BR2_PACKAGE_HI3861_POWER
+	bool "hi3861-power (battery cameras)"
+	help
+	  Battery power manager for Hi3861L cameras: gives the chip its
+	  wake sources (PIR, tamper, keepalive server) and, when the camera
+	  is idle, puts the T31 into standby (0x03) like stock firmware.
+	  Also builds hi3861d with the standby command. Only for the
+	  battery camera config; off in /etc/hi3861-power.conf until
+	  enabled there.
