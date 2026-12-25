@@ -67,6 +67,11 @@ start() {
 	done
 	ssid="THINGINO-$(echo "$mac" | awk -F: '{print tolower($(NF-1) $NF)}')"
 
+	# Survey nearby networks for the portal page while still in station
+	# mode (api.cgi reads this cache; its search button rescans, which also
+	# works with the AP up).
+	hi3861ctl scan >/tmp/wifi_prescan 2>/dev/null || rm -f /tmp/wifi_prescan
+
 	log "starting softAP $ssid"
 	hi3861ctl ap-start "$ssid" >/dev/null || { log "ap-start failed"; exit 1; }
 

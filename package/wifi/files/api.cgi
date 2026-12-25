@@ -89,7 +89,50 @@ wpa_iface() {
 	echo "wlan0"
 }
 
+# Hi3861L: no wpa_supplicant runs; hi3861d scans through the chip, also
+# while the chip hosts the portal AP. Its output has the wpa_cli
+# scan_results format, so format_networks parses it unchanged.
+is_hi3861() {
+	[ -S /var/run/hi3861d.sock ] && command -v hi3861ctl >/dev/null 2>&1
+}
+
+# Scan now and refresh the cache the portal reads; keep the old list when
+# the scan finds nothing.
+hi3861_scan_now() {
+	out=$(hi3861ctl scan 2>/dev/null) || return 0
+	[ "$(count_networks "$out")" -gt 0 ] && echo "$out" >/tmp/wifi_prescan
+	return 0
+}
+
+hi3861_scan_start() {
+	SCAN_LOCK="/tmp/wpa_scan.lock"
+	LOCK_AGE=$(($(date +%s) - $(stat -c %Y "$SCAN_LOCK" 2>/dev/null || echo 0)))
+	[ $LOCK_AGE -gt 25 ] && rm -f "$SCAN_LOCK"
+	if [ ! -f "$SCAN_LOCK" ]; then
+		touch "$SCAN_LOCK"
+		(hi3861_scan_now; rm -f "$SCAN_LOCK") </dev/null >/dev/null 2>&1 &
+	fi
+	echo '{"scanning": true}'
+}
+
+hi3861_scan_status() {
+	SCAN_LOCK="/tmp/wpa_scan.lock"
+	LOCK_AGE=$(($(date +%s) - $(stat -c %Y "$SCAN_LOCK" 2>/dev/null || echo 0)))
+	if [ -f "$SCAN_LOCK" ] && [ $LOCK_AGE -lt 20 ]; then
+		echo '{"scanning": true}'
+		return
+	fi
+	rm -f "$SCAN_LOCK"
+	format_networks "$(cat /tmp/wifi_prescan 2>/dev/null)"
+}
+
 scan_networks() {
+	if is_hi3861; then
+		hi3861_scan_now
+		format_networks "$(cat /tmp/wifi_prescan 2>/dev/null)"
+		return
+	fi
+
 	# Check if wpa_cli is available
 	if ! command -v wpa_cli >/dev/null 2>&1; then
 		echo '{"error": "wpa_cli not available"}'
@@ -167,6 +210,11 @@ scan_networks() {
 }
 
 scan_start() {
+	if is_hi3861; then
+		hi3861_scan_start
+		return
+	fi
+
 	if ! command -v wpa_cli >/dev/null 2>&1; then
 		echo '{"error": "wpa_cli not available", "scanning": false}'
 		return
@@ -197,6 +245,11 @@ scan_start() {
 }
 
 scan_status() {
+	if is_hi3861; then
+		hi3861_scan_status
+		return
+	fi
+
 	if ! command -v wpa_cli >/dev/null 2>&1; then
 		echo '{"error": "wpa_cli not available", "scanning": false}'
 		return
@@ -258,6 +311,11 @@ count_networks() {
 
 # Read-only results reader without triggering a new scan
 scan_networks_cached() {
+	if is_hi3861; then
+		format_networks "$(cat /tmp/wifi_prescan 2>/dev/null)"
+		return
+	fi
+
 	if ! command -v wpa_cli >/dev/null 2>&1; then
 		echo '{"error": "wpa_cli not available"}'
 		return

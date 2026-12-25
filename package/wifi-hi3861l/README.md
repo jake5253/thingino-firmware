@@ -22,7 +22,8 @@ and serves Thingino's normal setup portal (`/var/www-portal`, the same page as o
 - The script waits for `hi3861d`, then runs `hi3861ctl ap-start`.
 - It gives `wlan0` the AP MAC and address the chip reports (`192.168.0.1/24`), plus the portal address from `/etc/default/uhttpd` (`172.16.0.1`).
 - It starts `dnsd` on both addresses (every name resolves to the portal), sets `/run/portal_mode`, and restarts the web server, which then binds the portal address.
-- Saving in the portal writes `/etc/wpa_supplicant.conf` and reboots after 2 s. `hi3861-reboot` (the last shutdown action) sends the disconnect, then the reboot request.
+- Before starting the AP it runs `hi3861ctl scan` into `/tmp/wifi_prescan`, the cache the portal's network list reads. The page's search button rescans through `hi3861ctl scan` too (the Hi3861L branch in `api.cgi`); scanning works with the AP up.
+- Saving in the portal writes `/etc/wpa_supplicant.conf` and reboots after 2 s. In AP mode, `wlan configure` hands the new config to `hi3861d` one second later, after the page has its reply: loading it switches the chip out of AP mode, which would cut the reply off ("Failed to fetch"). `hi3861-reboot` (the last shutdown action) sends the disconnect, then the reboot request.
 
 **Why:**
 - The chip, not `wpa_supplicant`, runs the AP and its DHCP. Clients get `192.168.0.x` with gateway `192.168.0.1`, which is the AP MAC on the T31.
@@ -30,5 +31,5 @@ and serves Thingino's normal setup portal (`/var/www-portal`, the same page as o
 - The chip ignores the reboot request while the AP runs; the disconnect (`0x09`) stops it first.
 
 **Open:**
-- Captive-portal pop-up: it only works if the DNS server the chip hands to clients is one of the two addresses `dnsd` listens on. If not, open `http://172.16.0.1/` (or `http://192.168.0.1/`) by hand.
+- Captive-portal pop-up: it only works if the DNS server the chip hands to clients is one of the two addresses `dnsd` listens on. If not, open `http://172.16.0.1/` (or `http://192.168.0.1/`) by hand. On 2026-12-24 an Android phone did not pop up (the owner had picked "only this time" at Android's no-internet prompt), so this is still UNKNOWN.
 - The AP has no password; stock has no field for one.
