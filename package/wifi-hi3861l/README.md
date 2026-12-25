@@ -31,5 +31,5 @@ and serves Thingino's normal setup portal (`/var/www-portal`, the same page as o
 - The chip ignores the reboot request while the AP runs; the disconnect (`0x09`) stops it first.
 
 **Open:**
-- Captive-portal pop-up: it only works if the DNS server the chip hands to clients is one of the two addresses `dnsd` listens on. If not, open `http://172.16.0.1/` (or `http://192.168.0.1/`) by hand. On 2026-12-24 an Android phone did not pop up (the owner had picked "only this time" at Android's no-internet prompt), so this is still UNKNOWN.
+- Captive-portal pop-up: the chip's DHCP hands clients the DNS servers of its last station lease, not ours, and the kernel has no netfilter to redirect port 53. So `hi3861-portal` adds those servers (from the AP-mode lease report) and 8.8.8.8, 8.8.4.4 and 1.1.1.1 as /32 addresses on `wlan0`, with a `dnsd` on each; Linux accepts packets for any local address, and clients send them to their gateway, the AP MAC. Tested on the camera: all the `dnsd`s bind and answer 172.16.0.1, and `/generate_204` and `/hotspot-detect.html` get a 302 to the portal. Whether a phone pops up the portal: UNKNOWN until tested. A fresh camera with no lease may hand out no DNS at all (UNKNOWN).
 - The AP has no password; stock has no field for one.

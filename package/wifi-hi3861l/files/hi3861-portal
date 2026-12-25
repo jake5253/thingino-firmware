@@ -10,6 +10,13 @@
 #   3. give wlan0 the AP MAC and address the chip reports, plus Thingino's
 #      portal address, which clients reach through their gateway (the AP MAC);
 #   4. run dnsd for captive-portal detection, then the portal web server.
+#      The chip's DHCP hands clients the DNS servers of its last station
+#      lease (the AP-mode type 5 report carries them, typically the home
+#      router's address, and a phone queried that address). The kernel has no
+#      netfilter to redirect port 53, but Linux accepts packets for any
+#      local address, and clients send them to the gateway (the AP MAC).
+#      So those servers, and common public ones, become /32 addresses on
+#      wlan0 with a dnsd on each.
 # S38wpa_supplicant runs "hi3861-portal start" when the portal is confirmed.
 # Leaving the portal: saving credentials reboots (portal api.cgi), and
 # hi3861-reboot sends the disconnect (0x09) that stops the AP before the
@@ -85,6 +92,7 @@ start() {
 	done
 	ap_mac=$(status_get MAC)
 	ap_mask=$(status_get NETMASK)
+	ap_dns="$(status_get DNS) $(status_get DNS2)"
 
 	# MAC and link changes stay on the T31 (driver wal_net.c).
 	ip link set dev $IF down
@@ -95,12 +103,23 @@ start() {
 	ip addr add "$PORTAL_IP/24" dev $IF
 	log "$IF: $ap_mac, $ap_ip and $PORTAL_IP"
 
-	# Captive-portal detection: every name resolves to the portal. Clients
-	# use the DNS server the chip hands out, so answer on both addresses.
-	for a in "$PORTAL_IP" "$ap_ip"; do
+	# Captive-portal detection: every name resolves to the portal. Answer
+	# on the portal and AP addresses, and on every DNS server a client may
+	# have been given or have built in (see the header).
+	ap_net=${ap_ip%.*}.
+	dns_addrs=
+	for a in $ap_dns 8.8.8.8 8.8.4.4 1.1.1.1; do
+		case "$a" in
+			"" | 0.0.0.0 | 127.* | "$ap_ip" | "$PORTAL_IP" | "$ap_net"*) continue ;;
+		esac
+		case " $dns_addrs " in *" $a "*) continue ;; esac
+		ip addr add "$a/32" dev $IF 2>/dev/null && dns_addrs="$dns_addrs $a"
+	done
+	for a in "$PORTAL_IP" "$ap_ip" $dns_addrs; do
 		start-stop-daemon -S -b -m -p "/run/dnsd_hi3861_$a.pid" -x /sbin/dnsd -- \
 			-i "$a" -c "$DNSD_CONF"
 	done
+	log "dnsd on $PORTAL_IP $ap_ip$dns_addrs"
 
 	touch "$PORTAL_MODE_FLAG"
 	rm -f "$PORTAL_PENDING_FLAG"
