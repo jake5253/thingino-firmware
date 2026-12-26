@@ -131,9 +131,11 @@ log "start: wake reason ${wake:-unknown} ($(status_value WAKE_REASON)), battery 
 push_wake_sources
 
 now=$(uptime_s)
-case $wake in
-	''|power-on) boot_until=$((now + stay_boot)) ;;
-	*) boot_until=$((now + stay_wake)) ;;
+# Short stay only for an event wake; power-on, a reboot through the chip
+# (net, 0x80) or an unknown reason get the boot stay.
+case ,$wake, in
+	*,pir,*|*,key,*|*,tamper,*|*,keepalive,*) boot_until=$((now + stay_wake)) ;;
+	*) boot_until=$((now + stay_boot)) ;;
 esac
 
 last_busy=
